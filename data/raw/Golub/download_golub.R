@@ -1,4 +1,4 @@
-# & "C:\Program Files\R\R-4.6.2\bin\Rscript.exe" .\data\Golub\download_golub.R
+# & "C:\Program Files\R\R-4.6.2\bin\Rscript.exe" .\data\raw\Golub\download_golub.R
 # 사용자 패키지 설치 경로 설정
 user_lib <- file.path(Sys.getenv("LOCALAPPDATA"), "R", "library")
 
