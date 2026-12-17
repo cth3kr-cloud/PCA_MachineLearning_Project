@@ -1,104 +1,95 @@
+r"""
+PCA 적용 (설명분산 80% / 90% / 95%)
+------------------------------------------------------------
+- 입력: data/processed/<데이터셋>/<데이터셋>_final/X_train.csv, X_test.csv (표준화된 데이터)
+- 출력: data/PCA/<비율>%/<데이터셋>/X_train_pca.csv, X_test_pca.csv
+        data/PCA/pca_summary_<데이터셋>.csv  (비율별 주성분 개수와 실제 설명분산)
+- 학습 데이터로만 PCA를 fit 하고(fit_transform), 테스트 데이터는 transform 만 한다.
+
+실행 (VS Code): 이 파일을 연 상태에서 오른쪽 위 ▷ (Run Python File)
+경로는 이 파일 위치 기준이라 어느 컴퓨터, 어느 폴더에서 실행해도 같은 곳에 저장된다.
+"""
+from pathlib import Path
+
 import pandas as pd
 from sklearn.decomposition import PCA
-import os
 
 
 # ==========================================
-# 1. 데이터셋 설정
+# 1. 설정
 # ==========================================
 
-dataset_name = "Iris"  # Golub, Iris, Madelon 중 선택
+# 처리할 데이터셋 (data/processed 아래 폴더 이름과 같게)
+# Golub 결과는 이미 data/PCA/<비율>%/Golub 에 있으므로 기본값에서는 뺐다.
+# 다시 만들고 싶으면 "Golub" 을 목록에 추가하면 된다.
+DATASETS = ["Iris", "madelon"]
 
-project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-processed_dir = os.path.join(project_dir, "data", "processed")
+VARIANCE_RATIOS = [0.80, 0.90, 0.95]
 
-# 데이터셋별 원본 데이터 경로
-dataset_dir = os.path.join(processed_dir, dataset_name)
-
-if dataset_name == "Golub":
-    data_dir = os.path.join(dataset_dir, "Golub_final")
-else:
-    data_dir = dataset_dir
-
-train_path = os.path.join(data_dir, "X_train.csv")
-test_path = os.path.join(data_dir, "X_test.csv")
+PCA_DIR = Path(__file__).resolve().parent          # data/PCA
+DATA_DIR = PCA_DIR.parent                          # data
+PROCESSED_DIR = DATA_DIR / "processed"
 
 
-# ==========================================
-# 2. 데이터 불러오기
-# ==========================================
+for dataset_name in DATASETS:
 
-if not os.path.exists(train_path) or not os.path.exists(test_path):
-    raise FileNotFoundError(
-        f"{dataset_name}의 학습 또는 테스트 데이터를 찾을 수 없습니다.\n"
-        f"확인 경로: {data_dir}"
-    )
+    # ==========================================
+    # 2. 데이터 불러오기
+    # ==========================================
 
-X_train = pd.read_csv(train_path)
-X_test = pd.read_csv(test_path)
+    data_dir = PROCESSED_DIR / dataset_name / f"{dataset_name}_final"
+    train_path = data_dir / "X_train.csv"
+    test_path = data_dir / "X_test.csv"
 
-print("선택한 데이터셋:", dataset_name)
-print("학습 데이터:", X_train.shape)
-print("테스트 데이터:", X_test.shape)
+    if not train_path.exists() or not test_path.exists():
+        raise FileNotFoundError(
+            f"{dataset_name}의 학습 또는 테스트 데이터를 찾을 수 없습니다.\n"
+            f"확인 경로: {data_dir}\n"
+            f"→ 먼저 data/processed/{dataset_name}/process_{dataset_name}.py 를 실행하세요."
+        )
 
+    X_train = pd.read_csv(train_path)
+    X_test = pd.read_csv(test_path)
 
-# ==========================================
-# 3. PCA 수행
-# ==========================================
-
-variance_ratios = [0.80, 0.90, 0.95]
-
-pca_results = {}
-
-for ratio in variance_ratios:
-
-    pca = PCA(n_components=ratio)
-
-    # 학습 데이터로 PCA 학습 및 변환
-    X_train_pca = pca.fit_transform(X_train)
-
-    # 테스트 데이터는 학습된 PCA로 변환
-    X_test_pca = pca.transform(X_test)
-
-    pca_results[ratio] = {
-        "pca": pca,
-        "X_train": X_train_pca,
-        "X_test": X_test_pca
-    }
-
-    print(f"\n설명분산 비율 목표: {ratio * 100:.0f}%")
-    print("실제 설명분산 비율:", pca.explained_variance_ratio_.sum())
-    print("선택된 주성분 개수:", pca.n_components_)
-    print("학습 데이터 크기:", X_train_pca.shape)
-    print("테스트 데이터 크기:", X_test_pca.shape)
+    print("\n" + "=" * 50)
+    print("데이터셋:", dataset_name)
+    print("학습 데이터:", X_train.shape, "/ 테스트 데이터:", X_test.shape)
 
 
-# ==========================================
-# 4. PCA 결과 저장
-# ==========================================
+    # ==========================================
+    # 3. PCA 수행 및 저장
+    # ==========================================
 
-pca_base_dir = os.path.join(processed_dir, "PCA")
+    summary_rows = []
 
-for ratio, result in pca_results.items():
+    for ratio in VARIANCE_RATIOS:
 
-    percentage = int(ratio * 100)
+        pca = PCA(n_components=ratio)
 
-    save_dir = os.path.join(
-        pca_base_dir,
-        f"{percentage}%",
-        dataset_name
-    )
+        X_train_pca = pca.fit_transform(X_train)   # 학습 데이터로 주성분 찾기 + 변환
+        X_test_pca = pca.transform(X_test)         # 같은 주성분으로 테스트 데이터 변환
 
-    os.makedirs(save_dir, exist_ok=True)
+        actual = pca.explained_variance_ratio_.sum()
+        k = pca.n_components_
 
-    pd.DataFrame(result["X_train"]).to_csv(
-        os.path.join(save_dir, "X_train_pca.csv"),
-        index=False
-    )
+        print(f"\n설명분산 목표 {ratio * 100:.0f}% → 주성분 {k}개 (실제 {actual * 100:.2f}%)")
+        print("  학습:", X_train_pca.shape, "/ 테스트:", X_test_pca.shape)
 
-    pd.DataFrame(result["X_test"]).to_csv(
-        os.path.join(save_dir, "X_test_pca.csv"),
-        index=False
-    )
+        save_dir = PCA_DIR / f"{int(ratio * 100)}%" / dataset_name
+        save_dir.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(X_train_pca).to_csv(save_dir / "X_train_pca.csv", index=False)
+        pd.DataFrame(X_test_pca).to_csv(save_dir / "X_test_pca.csv", index=False)
+
+        summary_rows.append({
+            "dataset": dataset_name,
+            "target_ratio": ratio,
+            "n_components": k,
+            "original_features": X_train.shape[1],
+            "actual_explained_ratio": round(float(actual), 6),
+        })
+
+    summary_path = PCA_DIR / f"pca_summary_{dataset_name}.csv"
+    pd.DataFrame(summary_rows).to_csv(summary_path, index=False)
+    print("\n요약 저장:", summary_path)
 
 print("\nPCA 데이터셋 저장 완료!")
