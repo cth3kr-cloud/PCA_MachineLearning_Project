@@ -1,7 +1,7 @@
 import pandas as pd
 import numpy as np
 
-data = pd.read_csv("C:\\Users\cth3k\PycharmProjects\PCA_MachineLearning_Project\data\Golub\golub_labeled.csv")
+data = pd.read_csv("/data/raw/Golub/golub_labeled.csv")
 
 
 print(data.head())

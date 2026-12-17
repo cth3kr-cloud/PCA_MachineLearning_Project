@@ -1,4 +1,3 @@
-
 from pathlib import Path
 from urllib.request import urlopen
 from io import BytesIO
