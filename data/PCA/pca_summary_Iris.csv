@@ -1,0 +1,4 @@
+dataset,target_ratio,n_components,original_features,actual_explained_ratio
+Iris,0.8,2,4,0.957439
+Iris,0.9,2,4,0.957439
+Iris,0.95,2,4,0.957439

@@ -1,0 +1,4 @@
+dataset,target_ratio,n_components,original_features,actual_explained_ratio
+madelon,0.8,297,500,0.800904
+madelon,0.9,371,500,0.90039
+madelon,0.95,419,500,0.950122
