@@ -1,4 +1,3 @@
-
 import os
 import time
 import pandas as pd
@@ -14,10 +13,10 @@ from sklearn.metrics import accuracy_score, f1_score, confusion_matrix
 # 1. 데이터셋 및 분할 방식 설정
 # ==========================================
 
-dataset_name = "Golub"  # Golub, Iris, Madelon
+dataset_name = "Madelon"  # Golub, Iris, Madelon
 
 # "random" 또는 "official"
-split_type = "official"
+split_type = "random"
 
 # 반복 횟수
 repeat_count = 20
