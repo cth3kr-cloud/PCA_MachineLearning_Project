@@ -1,5 +1,11 @@
-
 import os
+# CPU 연산 스레드 수 제한
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
+
 import time
 import warnings
 
@@ -20,10 +26,10 @@ warnings.filterwarnings("ignore", category=UserWarning)
 
 
 # =====================================================
-# 1. 기본 설정
+# 1. 기본 설정 KNN
 # =====================================================
 
-repeat_count = 50
+repeat_count = 3
 random_seeds = list(range(1, repeat_count + 1))
 
 pca_percentages = [80, 90, 95]
@@ -87,7 +93,8 @@ def create_models():
         ),
 
         "KNN": KNeighborsClassifier(
-            n_neighbors=5
+            n_neighbors=5,
+            n_jobs=1
         ),
 
         "MLP": MLPClassifier(
@@ -160,13 +167,87 @@ def load_dataset(dataset_name):
 
     return X, y
 
+# =====================================================
+# 4-1. 워밍업 함수
+# =====================================================
 
+def warmup_dataset(X, y):
+
+    print("\n[워밍업 시작]")
+
+    # 본실험과 다른 분할 시드 사용
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=0.2,
+        random_state=0,
+        stratify=y
+    )
+
+    # StandardScaler 워밍업
+    scaler = StandardScaler()
+
+    X_train_scaled = scaler.fit_transform(X_train)
+    X_test_scaled = scaler.transform(X_test)
+
+    # Original 조건
+    warmup_conditions = [
+        (X_train_scaled, X_test_scaled)
+    ]
+
+    # PCA 조건 워밍업
+    for percentage in pca_percentages:
+
+        pca = PCA(
+            n_components=percentage / 100,
+            svd_solver="full"
+        )
+
+        X_train_pca = pca.fit_transform(
+            X_train_scaled
+        )
+
+        X_test_pca = pca.transform(
+            X_test_scaled
+        )
+
+        warmup_conditions.append(
+            (X_train_pca, X_test_pca)
+        )
+
+    # 모든 조건에서 모델 워밍업
+    for X_train_condition, X_test_condition in warmup_conditions:
+
+        models = create_models()
+
+        for model_name, model in models.items():
+
+            # 모델 학습
+            model.fit(
+                X_train_condition,
+                y_train
+            )
+
+            # 테스트 데이터 추론
+            model.predict(
+                X_test_condition
+            )
+
+            # 훈련 데이터 추론
+            model.predict(
+                X_train_condition
+            )
+
+    print("[워밍업 완료]")
 
 # =====================================================
 # 5. 반복 실험
 # =====================================================
 
 all_results = []
+
+# 모델 실행 순서 무작위화
+order_rng = np.random.default_rng(2026)
 
 for dataset_name in dataset_names:
 
@@ -175,6 +256,14 @@ for dataset_name in dataset_names:
     print("=" * 60)
 
     X, y = load_dataset(dataset_name)
+    # ---------------------------------------------
+    # 워밍업 실행 (시간 측정 및 CSV 기록 제외)
+    # ---------------------------------------------
+    warmup_dataset(X, y)
+
+    # ---------------------------------------------
+    # 본실험 시작
+    # ---------------------------------------------
 
     for seed in random_seeds:
 
@@ -209,64 +298,85 @@ for dataset_name in dataset_names:
         conditions = {
             "Original": (
                 X_train_scaled,
-                X_test_scaled
-            )
-        }
-
-
-        # -------------------------------------------------
-        # 5-4. PCA 조건별 새롭게 학습 및 변환
-        # -------------------------------------------------
-
-        conditions = {
-            "Original": (
-                X_train_scaled,
                 X_test_scaled,
-                0.0
+                0.0,  # PCA_Train_Time
+                0.0  # PCA_Test_Time
             )
         }
 
-        for percentage in pca_percentages:
+        # -------------------------------------------------
+        # 5-4. PCA 조건별 학습 및 변환 시간 측정
+        # -------------------------------------------------
 
+        # PCA 조건 순서 무작위화
+        shuffled_pca_percentages = pca_percentages.copy()
+
+        order_rng.shuffle(shuffled_pca_percentages)
+
+        for percentage in shuffled_pca_percentages:
             pca = PCA(
                 n_components=percentage / 100,
                 svd_solver="full"
             )
 
-            # PCA 수행 시간 측정 시작
-            pca_start_time = time.perf_counter()
+            # PCA 훈련 데이터 학습 및 변환 시간
+            start_time = time.perf_counter()
 
             X_train_pca = pca.fit_transform(
                 X_train_scaled
             )
 
+            pca_train_time = (
+                    time.perf_counter() - start_time
+            )
+
+            # PCA 테스트 데이터 변환 시간
+            start_time = time.perf_counter()
+
             X_test_pca = pca.transform(
                 X_test_scaled
             )
 
-            pca_time = (
-                time.perf_counter() - pca_start_time
+            pca_test_time = (
+                    time.perf_counter() - start_time
             )
 
             conditions[f"PCA_{percentage}%"] = (
                 X_train_pca,
                 X_test_pca,
-                pca_time
+                pca_train_time,
+                pca_test_time
             )
-
         # -------------------------------------------------
         # 5-5. 모델별 학습 및 평가
         # -------------------------------------------------
 
-        for condition_name, data in conditions.items():
+        # Original 및 PCA 조건 목록 생성
+        condition_items = list(conditions.items())
 
-            X_train_condition, X_test_condition, pca_time = data
+        # 조건 실행 순서 무작위화
+        order_rng.shuffle(condition_items)
+
+        for condition_name, data in condition_items:
+
+            (
+                X_train_condition,
+                X_test_condition,
+                pca_train_time,
+                pca_test_time
+            ) = data
 
             feature_count = X_train_condition.shape[1]
 
             models = create_models()
 
-            for model_name, model in models.items():
+            # 모델 목록 생성
+            model_items = list(models.items())
+
+            # 실행 순서 무작위화
+            order_rng.shuffle(model_items)
+
+            for model_name, model in model_items:
 
                 # 학습 시간 측정
                 start_time = time.perf_counter()
@@ -329,7 +439,8 @@ for dataset_name in dataset_names:
                     "Accuracy": accuracy,
                     "F1_Score": f1,
 
-                    "PCA_Time": pca_time,
+                    "PCA_Train_Time": pca_train_time,
+                    "PCA_Test_Time": pca_test_time,
                     "Training_Time": training_time,
                     "Inference_Time": inference_time
                 }
@@ -353,7 +464,7 @@ raw_df = pd.DataFrame(all_results)
 
 raw_path = os.path.join(
     result_dir,
-    "repeated_split_raw.csv"
+    "repeated_split_raw_v3_test1.csv"
 )
 
 raw_df.to_csv(
@@ -391,7 +502,8 @@ summary_df = raw_df.groupby(
         "Accuracy": ["mean", "std"],
         "F1_Score": ["mean", "std"],
 
-        "PCA_Time": ["mean", "std"],
+        "PCA_Train_Time": ["mean", "std"],
+        "PCA_Test_Time": ["mean", "std"],
         "Training_Time": ["mean", "std"],
         "Inference_Time": ["mean", "std"]
     }
@@ -438,7 +550,7 @@ summary_df = summary_df.rename(
 
 summary_path = os.path.join(
     result_dir,
-    "repeated_split_summary.csv"
+    "repeated_split_summary_v3_test1.csv"
 )
 
 summary_df.to_csv(
