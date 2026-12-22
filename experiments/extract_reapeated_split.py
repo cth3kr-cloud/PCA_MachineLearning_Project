@@ -1,10 +1,30 @@
+
 import os
-# CPU 연산 스레드 수 제한
+
+# ==========================================
+# 1. CPU 연산 스레드 수 제한
+# ==========================================
+
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["MKL_DYNAMIC"] = "FALSE"
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
+
+
+# ==========================================
+# 2. P-core만 사용하도록 설정
+# ==========================================
+
+from cpu_config import set_p_core
+
+set_p_core()
+
+
+# ==========================================
+# 3. 라이브러리 import
+# ==========================================
 
 import time
 import warnings
@@ -26,23 +46,24 @@ warnings.filterwarnings("ignore", category=UserWarning)
 
 
 # =====================================================
-# 1. 기본 설정 KNN
+# 4. 기본 설정
 # =====================================================
 
-repeat_count = 3
+repeat_count = 50
 random_seeds = list(range(1, repeat_count + 1))
 
 pca_percentages = [80, 90, 95]
 
 dataset_names = ["Golub", "Madelon", "Iris"]
 
-# 모델 초기화 시드 고정
 model_seed = 42
+
 
 # 프로젝트 최상위 경로
 project_dir = os.path.dirname(
     os.path.dirname(os.path.abspath(__file__))
 )
+
 
 # 결과 저장 경로
 result_dir = os.path.join(
@@ -56,10 +77,11 @@ os.makedirs(result_dir, exist_ok=True)
 
 
 # =====================================================
-# 2. 원본 데이터 경로 설정
+# 5. 원본 데이터 경로 설정
 # =====================================================
 
 dataset_paths = {
+
     "Golub": os.path.join(
         project_dir,
         "data", "raw", "Golub",
@@ -77,16 +99,36 @@ dataset_paths = {
         "data", "raw", "Iris",
         "iris_labeled.csv"
     )
+
 }
 
 
 # =====================================================
-# 3. 모델 생성 함수
+# 6. 모델 학습 및 시간 측정 함수
+# =====================================================
+
+def fit_model(model, X_train, y_train):
+
+    start_time = time.perf_counter()
+
+    model.fit(
+        X_train,
+        y_train
+    )
+
+    training_time = time.perf_counter() - start_time
+
+    return training_time
+
+
+# =====================================================
+# 7. 모델 생성 함수
 # =====================================================
 
 def create_models():
 
     models = {
+
         "Logistic Regression": LogisticRegression(
             max_iter=3000,
             random_state=model_seed
@@ -102,21 +144,22 @@ def create_models():
             max_iter=1000,
             random_state=model_seed
         )
+
     }
 
     return models
 
 
 # =====================================================
-# 4. 데이터 불러오기
+# 8. 데이터 불러오기
 # =====================================================
-
 
 def load_dataset(dataset_name):
 
     file_path = dataset_paths[dataset_name]
 
     if not os.path.exists(file_path):
+
         raise FileNotFoundError(
             f"데이터 파일을 찾을 수 없습니다: {file_path}"
         )
@@ -155,6 +198,7 @@ def load_dataset(dataset_name):
     X = X.apply(pd.to_numeric, errors="raise")
 
     if X.isnull().any().any() or y.isnull().any():
+
         raise ValueError(
             f"{dataset_name}: 결측값이 존재합니다."
         )
@@ -167,8 +211,9 @@ def load_dataset(dataset_name):
 
     return X, y
 
+
 # =====================================================
-# 4-1. 워밍업 함수
+# 9. 워밍업 함수
 # =====================================================
 
 def warmup_dataset(X, y):
@@ -240,14 +285,16 @@ def warmup_dataset(X, y):
 
     print("[워밍업 완료]")
 
+
 # =====================================================
-# 5. 반복 실험
+# 10. 반복 실험
 # =====================================================
 
 all_results = []
 
 # 모델 실행 순서 무작위화
 order_rng = np.random.default_rng(2026)
+
 
 for dataset_name in dataset_names:
 
@@ -256,9 +303,12 @@ for dataset_name in dataset_names:
     print("=" * 60)
 
     X, y = load_dataset(dataset_name)
+
     # ---------------------------------------------
-    # 워밍업 실행 (시간 측정 및 CSV 기록 제외)
+    # 워밍업 실행
+    # 시간 측정 및 CSV 기록 제외
     # ---------------------------------------------
+
     warmup_dataset(X, y)
 
     # ---------------------------------------------
@@ -270,7 +320,7 @@ for dataset_name in dataset_names:
         print(f"\n[{dataset_name}] 분할 시드: {seed}")
 
         # -------------------------------------------------
-        # 5-1. 데이터 분할
+        # 10-1. 데이터 분할
         # -------------------------------------------------
 
         X_train, X_test, y_train, y_test = train_test_split(
@@ -282,7 +332,7 @@ for dataset_name in dataset_names:
         )
 
         # -------------------------------------------------
-        # 5-2. StandardScaler
+        # 10-2. StandardScaler
         # -------------------------------------------------
 
         scaler = StandardScaler()
@@ -292,28 +342,30 @@ for dataset_name in dataset_names:
         X_test_scaled = scaler.transform(X_test)
 
         # -------------------------------------------------
-        # 5-3. 원본 데이터 조건
+        # 10-3. 원본 데이터 조건
         # -------------------------------------------------
 
         conditions = {
+
             "Original": (
                 X_train_scaled,
                 X_test_scaled,
-                0.0,  # PCA_Train_Time
-                0.0  # PCA_Test_Time
+                0.0,
+                0.0
             )
+
         }
 
         # -------------------------------------------------
-        # 5-4. PCA 조건별 학습 및 변환 시간 측정
+        # 10-4. PCA 조건별 학습 및 변환 시간 측정
         # -------------------------------------------------
 
-        # PCA 조건 순서 무작위화
         shuffled_pca_percentages = pca_percentages.copy()
 
         order_rng.shuffle(shuffled_pca_percentages)
 
         for percentage in shuffled_pca_percentages:
+
             pca = PCA(
                 n_components=percentage / 100,
                 svd_solver="full"
@@ -327,7 +379,7 @@ for dataset_name in dataset_names:
             )
 
             pca_train_time = (
-                    time.perf_counter() - start_time
+                time.perf_counter() - start_time
             )
 
             # PCA 테스트 데이터 변환 시간
@@ -338,7 +390,7 @@ for dataset_name in dataset_names:
             )
 
             pca_test_time = (
-                    time.perf_counter() - start_time
+                time.perf_counter() - start_time
             )
 
             conditions[f"PCA_{percentage}%"] = (
@@ -347,11 +399,11 @@ for dataset_name in dataset_names:
                 pca_train_time,
                 pca_test_time
             )
+
         # -------------------------------------------------
-        # 5-5. 모델별 학습 및 평가
+        # 10-5. 모델별 학습 및 평가
         # -------------------------------------------------
 
-        # Original 및 PCA 조건 목록 생성
         condition_items = list(conditions.items())
 
         # 조건 실행 순서 무작위화
@@ -370,27 +422,39 @@ for dataset_name in dataset_names:
 
             models = create_models()
 
-            # 모델 목록 생성
             model_items = list(models.items())
 
-            # 실행 순서 무작위화
+            # 모델 실행 순서 무작위화
             order_rng.shuffle(model_items)
 
             for model_name, model in model_items:
 
-                # 학습 시간 측정
-                start_time = time.perf_counter()
+                # -----------------------------------------
+                # 모델 학습 및 학습 시간 측정
+                # -----------------------------------------
 
-                model.fit(
+                training_time = fit_model(
+                    model,
                     X_train_condition,
                     y_train
                 )
 
-                training_time = (
-                    time.perf_counter() - start_time
-                )
+                # -----------------------------------------
+                # 실제 학습 반복 횟수
+                # -----------------------------------------
 
+                if isinstance(model, MLPClassifier):
+
+                    training_iterations = model.n_iter_
+
+                else:
+
+                    training_iterations = np.nan
+
+                # -----------------------------------------
                 # 추론 시간 측정
+                # -----------------------------------------
+
                 start_time = time.perf_counter()
 
                 y_pred = model.predict(
@@ -401,7 +465,10 @@ for dataset_name in dataset_names:
                     time.perf_counter() - start_time
                 )
 
+                # -----------------------------------------
                 # 평가 지표 계산
+                # -----------------------------------------
+
                 train_pred = model.predict(
                     X_train_condition
                 )
@@ -423,26 +490,42 @@ for dataset_name in dataset_names:
                     zero_division=0
                 )
 
+                # -----------------------------------------
                 # 결과 저장
+                # -----------------------------------------
+
                 result = {
+
                     "Dataset": dataset_name,
+
                     "Split_Seed": seed,
+
                     "Condition": condition_name,
+
                     "Model": model_name,
 
                     "Train_Samples": len(X_train),
+
                     "Test_Samples": len(X_test),
 
                     "Feature_Count": feature_count,
 
                     "Train_Accuracy": train_accuracy,
+
                     "Accuracy": accuracy,
+
                     "F1_Score": f1,
 
                     "PCA_Train_Time": pca_train_time,
+
                     "PCA_Test_Time": pca_test_time,
+
                     "Training_Time": training_time,
-                    "Inference_Time": inference_time
+
+                    "Inference_Time": inference_time,
+
+                    "Training_Iterations": training_iterations
+
                 }
 
                 all_results.append(result)
@@ -452,19 +535,20 @@ for dataset_name in dataset_names:
                     f"{model_name:22s} | "
                     f"Accuracy: {accuracy:.4f} | "
                     f"F1: {f1:.4f} | "
-                    f"Features: {feature_count}"
+                    f"Features: {feature_count} | "
+                    f"Training Time: {training_time:.6f}s"
                 )
 
 
 # =====================================================
-# 6. 원본 반복 실험 결과 저장
+# 11. 원본 반복 실험 결과 저장
 # =====================================================
 
 raw_df = pd.DataFrame(all_results)
 
 raw_path = os.path.join(
     result_dir,
-    "repeated_split_raw_v3_test1.csv"
+    "repeated_split_raw_v4.csv"
 )
 
 raw_df.to_csv(
@@ -475,7 +559,7 @@ raw_df.to_csv(
 
 
 # =====================================================
-# 7. 평균 및 표준편차 계산
+# 12. 평균 및 표준편차 계산
 # =====================================================
 
 group_columns = [
@@ -484,73 +568,69 @@ group_columns = [
     "Model"
 ]
 
-metric_columns = [
-    "Train_Accuracy",
-    "Accuracy",
-    "F1_Score",
-    "Training_Time",
-    "Inference_Time"
-]
-
 summary_df = raw_df.groupby(
     group_columns
 ).agg(
+
     {
         "Feature_Count": "mean",
 
         "Train_Accuracy": ["mean", "std"],
+
         "Accuracy": ["mean", "std"],
+
         "F1_Score": ["mean", "std"],
 
         "PCA_Train_Time": ["mean", "std"],
+
         "PCA_Test_Time": ["mean", "std"],
+
         "Training_Time": ["mean", "std"],
-        "Inference_Time": ["mean", "std"]
+
+        "Inference_Time": ["mean", "std"],
+
+        "Training_Iterations": ["mean", "std"]
+
     }
+
 ).reset_index()
 
 
 # 다중 인덱스 열 이름 정리
 summary_df.columns = [
+
     "_".join(
         str(item) for item in column if item != ""
     ).rstrip("_")
+
     if isinstance(column, tuple)
+
     else column
+
     for column in summary_df.columns
+
 ]
 
 
 # 열 이름 정리
 summary_df = summary_df.rename(
+
     columns={
-        "Feature_Count_mean": "Feature_Count",
 
-        "Train_Accuracy_mean": "Train_Accuracy_mean",
-        "Train_Accuracy_std": "Train_Accuracy_std",
+        "Feature_Count_mean": "Feature_Count"
 
-        "Accuracy_mean": "Accuracy_mean",
-        "Accuracy_std": "Accuracy_std",
-
-        "F1_Score_mean": "F1_Score_mean",
-        "F1_Score_std": "F1_Score_std",
-
-        "Training_Time_mean": "Training_Time_mean",
-        "Training_Time_std": "Training_Time_std",
-
-        "Inference_Time_mean": "Inference_Time_mean",
-        "Inference_Time_std": "Inference_Time_std"
     }
+
 )
 
 
 # =====================================================
-# 8. 요약 결과 저장
+# 13. 요약 결과 저장
 # =====================================================
 
 summary_path = os.path.join(
     result_dir,
-    "repeated_split_summary_v3_test1.csv"
+    "repeated_split_summary_v4.csv"
 )
 
 summary_df.to_csv(
@@ -561,7 +641,7 @@ summary_df.to_csv(
 
 
 # =====================================================
-# 9. 실험 완료
+# 14. 실험 완료
 # =====================================================
 
 print("\n" + "=" * 60)
